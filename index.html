@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Catch the Falling Stars</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background: linear-gradient(135deg, #1e3c72, #2a5298);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            font-family: 'Arial', sans-serif;
+            color: white;
+        }
+        
+        h1 {
+            margin: 10px 0;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+        
+        #gameCanvas {
+            border: 3px solid #fff;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.3);
+            background: linear-gradient(180deg, #0f1419, #1a237e);
+        }
+        
+        #gameInfo {
+            display: flex;
+            justify-content: space-between;
+            width: 800px;
+            margin: 10px 0;
+            font-size: 18px;
+            font-weight: bold;
+        }
+        
+        #instructions {
+            text-align: center;
+            margin: 10px 0;
+            font-size: 14px;
+            opacity: 0.8;
+        }
+        
+        #gameOverScreen {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0,0,0,0.8);
+            padding: 40px;
+            border-radius: 15px;
+            text-align: center;
+            display: none;
+        }
+        
+        button {
+            padding: 12px 24px;
+            font-size: 16px;
+            background: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        
+        button:hover {
+            background: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <h1>🌟 Catch the Falling Stars 🌟</h1>
+    
+    <div id="gameInfo">
+        <div>Score: <span id="score">0</span></div>
+        <div>Time: <span id="timer">60</span>s</div>
+        <div>High Score: <span id="highScore">0</span></div>
+    </div>
+    
+    <canvas id="gameCanvas" width="800" height="600"></canvas>
+    
+    <div id="instructions">
+        Use ← → arrow keys or touch/drag to move the basket and catch falling stars!
+    </div>
+    
+    <div id="gameOverScreen">
+        <h2>Game Over!</h2>
+        <p>Final Score: <span id="finalScore">0</span></p>
+        <p id="newHighScore" style="display: none; color: #FFD700;">🎉 New High Score! 🎉</p>
+        <button onclick="startGame()">Play Again</button>
+    </div>
+
+    <script>
+        // Game state variables
+        let canvas, ctx;
+        let gameState = 'menu'; // 'menu', 'playing', 'gameOver'
+        let score = 0;
+        let timeLeft = 60;
+        let highScore = 0;
+        let gameSpeed = 2;
+        
+        // Game objects
+        let basket = { x: 375, y: 550, width: 50, height: 20 };
+        let stars = [];
+        let keys = {};
+        
+        // Touch controls
+        let touchStartX = 0;
+        let isTouching = false;
+        
+        // Game timers
+        let gameTimer;
+        let starSpawnTimer;
+        let speedIncreaseTimer;
+        
+        // Initialize game when page loads
+        window.addEventListener('load', initGame);
+        
+        // Initialize canvas and load high score
+        function initGame() {
+            canvas = document.getElementById('gameCanvas');
+            ctx = canvas.getContext('2d');
+            
+            // Load high score from localStorage
+            highScore = parseInt(localStorage.getItem('starCatcherHighScore') || '0');
+            updateDisplay();
+            
+            // Set up keyboard controls
+            setupControls();
+            
+            // Start the game loop
+            gameLoop();
+            
+            // Auto-start first game
+            startGame();
+        }
+        
+        // Set up keyboard and touch controls
+        function setupControls() {
+            // Keyboard controls
+            document.addEventListener('keydown', (e) => {
+                keys[e.key] = true;
+            });
+            
+            document.addEventListener('keyup', (e) => {
+                keys[e.key] = false;
+            });
+            
+            // Touch controls for mobile
+            canvas.addEventListener('touchstart', handleTouchStart, { passive: false });
+            canvas.addEventListener('touchmove', handleTouchMove, { passive: false });
+            canvas.addEventListener('touchend', handleTouchEnd, { passive: false });
+            
+            // Mouse controls (for desktop without keyboard)
+            canvas.addEventListener('mousedown', handleMouseDown);
+            canvas.addEventListener('mousemove', handleMouseMove);
+            canvas.addEventListener('mouseup', handleMouseUp);
+        }
+        
+        // Handle touch start
+        function handleTouchStart(e) {
+            e.preventDefault();
+            if (gameState !== 'playing') return;
+            
+            isTouching = true;
+            const rect = canvas.getBoundingClientRect();
+            touchStartX = e.touches[0].clientX - rect.left;
+        }
+        
+        // Handle touch move
+        function handleTouchMove(e) {
+            e.preventDefault();
+            if (!isTouching || gameState !== 'playing') return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const touchX = e.touches[0].clientX - rect.left;
+            
+            // Move basket to touch position (centered on touch)
+            basket.x = touchX - basket.width / 2;
+            
+            // Keep basket within canvas bounds
+            if (basket.x < 0) basket.x = 0;
+            if (basket.x > canvas.width - basket.width) {
+                basket.x = canvas.width - basket.width;
+            }
+        }
+        
+        // Handle touch end
+        function handleTouchEnd(e) {
+            e.preventDefault();
+            isTouching = false;
+        }
+        
+        // Handle mouse down (for desktop)
+        function handleMouseDown(e) {
+            if (gameState !== 'playing') return;
+            
+            isTouching = true;
+            const rect = canvas.getBoundingClientRect();
+            touchStartX = e.clientX - rect.left;
+        }
+        
+        // Handle mouse move (for desktop)
+        function handleMouseMove(e) {
+            if (!isTouching || gameState !== 'playing') return;
+            
+            const rect = canvas.getBoundingClientRect();
+            const mouseX = e.clientX - rect.left;
+            
+            // Move basket to mouse position (centered on mouse)
+            basket.x = mouseX - basket.width / 2;
+            
+            // Keep basket within canvas bounds
+            if (basket.x < 0) basket.x = 0;
+            if (basket.x > canvas.width - basket.width) {
+                basket.x = canvas.width - basket.width;
+            }
+        }
+        
+        // Handle mouse up (for desktop)
+        function handleMouseUp(e) {
+            isTouching = false;
+        }
+        
+        // Start a new game
+        function startGame() {
+            gameState = 'playing';
+            score = 0;
+            timeLeft = 60;
+            gameSpeed = 2;
+            stars = [];
+            basket.x = 375;
+            
+            document.getElementById('gameOverScreen').style.display = 'none';
+            
+            // Start game timers
+            gameTimer = setInterval(updateTimer, 1000);
+            starSpawnTimer = setInterval(spawnStar, 800);
+            speedIncreaseTimer = setInterval(increaseSpeed, 15000);
+            
+            updateDisplay();
+        }
+        
+        // Update game timer
+        function updateTimer() {
+            timeLeft--;
+            updateDisplay();
+            
+            if (timeLeft <= 0) {
+                endGame();
+            }
+        }
+        
+        // Increase game difficulty every 15 seconds
+        function increaseSpeed() {
+            gameSpeed += 0.5;
+        }
+        
+        // Spawn a new star at random position
+        function spawnStar() {
+            if (gameState !== 'playing') return;
+            
+            stars.push({
+                x: Math.random() * (canvas.width - 20),
+                y: -20,
+                width: 20,
+                height: 20,
+                speed: gameSpeed + Math.random() * 2
+            });
+        }
+        
+        // Main game loop
+        function gameLoop() {
+            if (gameState === 'playing') {
+                updateGame();
+            }
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+        
+        // Update game physics and logic
+        function updateGame() {
+            // Move basket with arrow keys (only if not touching)
+            if (!isTouching) {
+                if (keys['ArrowLeft'] && basket.x > 0) {
+                    basket.x -= 6;
+                }
+                if (keys['ArrowRight'] && basket.x < canvas.width - basket.width) {
+                    basket.x += 6;
+                }
+            }
+            
+            // Update stars
+            for (let i = stars.length - 1; i >= 0; i--) {
+                let star = stars[i];
+                star.y += star.speed;
+                
+                // Check collision with basket
+                if (star.y + star.height >= basket.y &&
+                    star.y <= basket.y + basket.height &&
+                    star.x + star.width >= basket.x &&
+                    star.x <= basket.x + basket.width) {
+                    
+                    // Star caught!
+                    score++;
+                    stars.splice(i, 1);
+                    updateDisplay();
+                    continue;
+                }
+                
+                // Remove stars that fall off screen
+                if (star.y > canvas.height) {
+                    stars.splice(i, 1);
+                }
+            }
+        }
+        
+        // Draw all game elements
+        function drawGame() {
+            // Clear canvas with gradient background
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw stars
+            stars.forEach(star => drawStar(star.x, star.y, star.width));
+            
+            // Draw basket
+            drawBasket();
+        }
+        
+        // Draw a five-point star
+        function drawStar(x, y, size) {
+            ctx.fillStyle = '#FFD700';
+            ctx.strokeStyle = '#FFA500';
+            ctx.lineWidth = 1;
+            
+            ctx.beginPath();
+            
+            // Calculate star points
+            let centerX = x + size / 2;
+            let centerY = y + size / 2;
+            let outerRadius = size / 2;
+            let innerRadius = outerRadius * 0.4;
+            
+            for (let i = 0; i < 10; i++) {
+                let angle = (i * Math.PI) / 5;
+                let radius = i % 2 === 0 ? outerRadius : innerRadius;
+                let pointX = centerX + Math.cos(angle - Math.PI / 2) * radius;
+                let pointY = centerY + Math.sin(angle - Math.PI / 2) * radius;
+                
+                if (i === 0) {
+                    ctx.moveTo(pointX, pointY);
+                } else {
+                    ctx.lineTo(pointX, pointY);
+                }
+            }
+            
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+        }
+        
+        // Draw the basket
+        function drawBasket() {
+            // Basket body (brown rectangle)
+            ctx.fillStyle = '#8B4513';
+            ctx.fillRect(basket.x, basket.y, basket.width, basket.height);
+            
+            // Basket rim (darker brown)
+            ctx.fillStyle = '#654321';
+            ctx.fillRect(basket.x, basket.y, basket.width, 3);
+            
+            // Basket handle (small rectangles on sides)
+            ctx.fillStyle = '#654321';
+            ctx.fillRect(basket.x - 3, basket.y + 5, 3, 10);
+            ctx.fillRect(basket.x + basket.width, basket.y + 5, 3, 10);
+        }
+        
+        // End the current game
+        function endGame() {
+            gameState = 'gameOver';
+            
+            // Clear all timers
+            clearInterval(gameTimer);
+            clearInterval(starSpawnTimer);
+            clearInterval(speedIncreaseTimer);
+            
+            // Check for new high score
+            let isNewHighScore = score > highScore;
+            if (isNewHighScore) {
+                highScore = score;
+                localStorage.setItem('starCatcherHighScore', highScore.toString());
+            }
+            
+            // Show game over screen
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('newHighScore').style.display = isNewHighScore ? 'block' : 'none';
+            document.getElementById('gameOverScreen').style.display = 'block';
+            
+            updateDisplay();
+        }
+        
+        // Update score and timer display
+        function updateDisplay() {
+            document.getElementById('score').textContent = score;
+            document.getElementById('timer').textContent = timeLeft;
+            document.getElementById('highScore').textContent = highScore;
+        }
+    </script>
+</body>
+</html>
